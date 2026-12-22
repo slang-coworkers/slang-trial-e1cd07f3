@@ -11,10 +11,17 @@ RWStructuredBuffer<int> outputBuffer;
 void duplicateCaseInNestedBlock(uint3 tid : SV_DispatchThreadID)
 {
     switch (int(tid.x))
+/*CHECK:
+    ^^^^^^ the enclosing 'switch' statement
+*/
     {
     case 0:
         {
     case 0:
+/*CHECK:
+    ^^^^ case not directly in switch body
+    ^^^^ 'case' must appear directly in the body of the 'switch' statement
+*/
         outputBuffer[0] = 1;
         }
         break;
@@ -25,12 +32,19 @@ void duplicateCaseInNestedBlock(uint3 tid : SV_DispatchThreadID)
 void caseInIfStmt(uint3 tid : SV_DispatchThreadID)
 {
     switch (int(tid.x))
+/*CHECK:
+    ^^^^^^ the enclosing 'switch' statement
+*/
     {
     case 0:
         outputBuffer[0] = 1;
         if (tid.y == 0)
         {
     case 1:
+/*CHECK:
+    ^^^^ case not directly in switch body
+    ^^^^ 'case' must appear directly in the body of the 'switch' statement
+*/
             outputBuffer[0] = 2;
         }
         break;
@@ -41,11 +55,18 @@ void caseInIfStmt(uint3 tid : SV_DispatchThreadID)
 void caseInLoopBody(uint3 tid : SV_DispatchThreadID)
 {
     switch (int(tid.x))
+/*CHECK:
+    ^^^^^^ the enclosing 'switch' statement
+*/
     {
     case 0:
         for (int i = 0; i < 2; i++)
         {
     case 1:
+/*CHECK:
+    ^^^^ case not directly in switch body
+    ^^^^ 'case' must appear directly in the body of the 'switch' statement
+*/
             outputBuffer[0] = 1;
         }
         break;
@@ -56,10 +77,17 @@ void caseInLoopBody(uint3 tid : SV_DispatchThreadID)
 void defaultInNestedBlock(uint3 tid : SV_DispatchThreadID)
 {
     switch (int(tid.x))
+/*CHECK:
+    ^^^^^^ the enclosing 'switch' statement
+*/
     {
     case 0:
         {
     default:
+/*CHECK:
+    ^^^^^^^ default not directly in switch body
+    ^^^^^^^ 'default' must appear directly in the body of the 'switch' statement
+*/
         outputBuffer[0] = 1;
         }
         break;

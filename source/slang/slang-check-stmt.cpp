@@ -115,7 +115,11 @@ void SemanticsStmtVisitor::visitBlockStmt(BlockStmt* stmt)
             }
         }
     }
-    checkStmt(stmt->body);
+    // Blocks are otherwise transparent to the outer-statement stack, which
+    // would leave a `case` nested inside a block indistinguishable from one
+    // directly in an enclosing `switch` body.
+    WithOuterStmt subContext(this, stmt);
+    subContext.checkStmt(stmt->body);
 }
 
 void SemanticsStmtVisitor::visitSeqStmt(SeqStmt* stmt)
@@ -357,6 +361,19 @@ void SemanticsStmtVisitor::visitCompileTimeForStmt(CompileTimeForStmt* stmt)
     subContext.checkStmt(stmt->body);
 }
 
+bool SemanticsStmtVisitor::isDirectlyInSwitchBody(SwitchStmt* stmt)
+{
+    // `SeqStmt`s are transparent to the outer-statement stack, so the innermost
+    // outer statement of a `case` directly in the `switch` body is the body
+    // `BlockStmt` (or the `switch` itself when the body is not a block). Any
+    // statement nesting the `case` deeper pushes itself in between.
+    auto outerStmts = getOuterStmts();
+    if (!outerStmts)
+        return false;
+    Stmt* innermostOuterStmt = outerStmts->stmt;
+    return innermostOuterStmt == stmt || innermostOuterStmt == stmt->body;
+}
+
 void SemanticsStmtVisitor::validateCaseStmts(SwitchStmt* stmt, DiagnosticSink* sink)
 {
     auto blockStmt = as<BlockStmt>(stmt->body);
@@ -431,6 +448,16 @@ void SemanticsStmtVisitor::visitCaseStmt(CaseStmt* stmt)
         return;
     }
 
+    // A `case` nested inside another statement of the `switch` body is not a
+    // label of the `switch`: it would bypass the duplicate-case check in
+    // `validateCaseStmts` and could not be lowered.
+    bool directlyInSwitchBody = isDirectlyInSwitchBody(switchStmt);
+    if (!directlyInSwitchBody)
+    {
+        getSink()->diagnose(
+            Diagnostics::CaseNotDirectlyInSwitchBody{.stmt = stmt, .switchStmt = switchStmt});
+    }
+
     // Check that the type for the `case` is consistent with the type for the `switch`.
     auto expr = CheckExpr(stmt->expr);
     expr = coerce(CoercionSite::Argument, switchStmt->condition->type, expr, getSink());
@@ -443,7 +470,7 @@ void SemanticsStmtVisitor::visitCaseStmt(CaseStmt* stmt)
     stmt->expr = expr;
     stmt->exprVal = exprVal;
 
-    if (switchStmt)
+    if (directlyInSwitchBody)
     {
         // We stash the ID of the target statement in the `case`
         // statement so that they can be correlated later, during
@@ -533,15 +560,24 @@ void SemanticsStmtVisitor::visitDefaultStmt(DefaultStmt* stmt)
     if (!switchStmt)
     {
         getSink()->diagnose(Diagnostics::DefaultOutsideSwitch{.stmt = stmt});
+        return;
     }
-    else
+
+    // A `default` nested inside another statement of the `switch` body is not a
+    // label of the `switch`: it would bypass the multiple-`default` check in
+    // `validateCaseStmts` and could not be lowered.
+    if (!isDirectlyInSwitchBody(switchStmt))
     {
-        // We stash the ID of the target statement in the `case`
-        // statement so that they can be correlated later, during
-        // code generation.
-        //
-        stmt->targetOuterStmtID = switchStmt->uniqueID;
+        getSink()->diagnose(
+            Diagnostics::DefaultNotDirectlyInSwitchBody{.stmt = stmt, .switchStmt = switchStmt});
+        return;
     }
+
+    // We stash the ID of the target statement in the `default`
+    // statement so that they can be correlated later, during
+    // code generation.
+    //
+    stmt->targetOuterStmtID = switchStmt->uniqueID;
 }
 
 void SemanticsStmtVisitor::visitIfStmt(IfStmt* stmt)
