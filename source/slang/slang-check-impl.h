@@ -4062,6 +4062,8 @@ struct SemanticsStmtVisitor : public SemanticsVisitor, StmtVisitor<SemanticsStmt
 private:
     void validateCaseStmts(SwitchStmt* stmt, DiagnosticSink* sink);
 
+    bool isDirectlyInSwitchBody(SwitchStmt* stmt);
+
     void generateUniqueIDForStmt(BreakableStmt* stmt);
 };
 
